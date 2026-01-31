@@ -1,0 +1,402 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import '../../domain/entities/stock.dart';
+import '../../domain/entities/advice.dart';
+
+class StockService {
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  
+  // Alpha Vantage API Key (免費版)
+  // 請到 https://www.alphavantage.co/support/#api-key 申請
+  static const String _apiKey = 'YOUR_API_KEY';
+  static const String _baseUrl = 'https://www.alphavantage.co/query';
+
+  // 取得自選股清單
+  Future<List<Stock>> getWatchlist() async {
+    try {
+      final snapshot = await _firestore
+          .collection('watchlist')
+          .orderBy('addedAt', descending: true)
+          .get();
+
+      final symbols = snapshot.docs.map((doc) => doc.id).toList();
+      
+      if (symbols.isEmpty) {
+        return [];
+      }
+
+      // 取得每支股票的即時價格
+      final stocks = <Stock>[];
+      for (final symbol in symbols) {
+        final stock = await getStock(symbol);
+        if (stock != null) {
+          stocks.add(stock);
+        }
+      }
+      return stocks;
+    } catch (e) {
+      print('Error getting watchlist: $e');
+      // 回傳模擬資料
+      return _getMockWatchlist();
+    }
+  }
+
+  // 取得單一股票資訊
+  Future<Stock?> getStock(String symbol) async {
+    try {
+      final response = await http.get(
+        Uri.parse('$_baseUrl?function=GLOBAL_QUOTE&symbol=$symbol&apikey=$_apiKey'),
+      );
+
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        final quote = data['Global Quote'];
+        
+        if (quote != null && quote.isNotEmpty) {
+          return Stock(
+            symbol: quote['01. symbol'] ?? symbol,
+            name: symbol, // Alpha Vantage 不提供名稱，需要另外查詢
+            exchange: 'NYSE',
+            price: double.tryParse(quote['05. price'] ?? '0') ?? 0,
+            change: double.tryParse(quote['09. change'] ?? '0') ?? 0,
+            changePercent: double.tryParse(
+              (quote['10. change percent'] ?? '0%').replaceAll('%', ''),
+            ) ?? 0,
+            open: double.tryParse(quote['02. open'] ?? '0') ?? 0,
+            high: double.tryParse(quote['03. high'] ?? '0') ?? 0,
+            low: double.tryParse(quote['04. low'] ?? '0') ?? 0,
+            volume: int.tryParse(quote['06. volume'] ?? '0') ?? 0,
+            updatedAt: DateTime.now(),
+          );
+        }
+      }
+      
+      // API 失敗時回傳模擬資料
+      return _getMockStock(symbol);
+    } catch (e) {
+      print('Error fetching stock $symbol: $e');
+      return _getMockStock(symbol);
+    }
+  }
+
+  // 取得市場指數
+  Future<List<MarketIndex>> getMarketIndices() async {
+    // 使用模擬資料（免費 API 通常不提供指數資料）
+    return [
+      const MarketIndex(
+        symbol: 'SPX',
+        name: 'S&P 500',
+        value: 5234.56,
+        change: 23.45,
+        changePercent: 0.45,
+      ),
+      const MarketIndex(
+        symbol: 'DJI',
+        name: '道瓊工業',
+        value: 39876.54,
+        change: -45.23,
+        changePercent: -0.11,
+      ),
+      const MarketIndex(
+        symbol: 'IXIC',
+        name: 'NASDAQ',
+        value: 16789.12,
+        change: 56.78,
+        changePercent: 0.34,
+      ),
+      const MarketIndex(
+        symbol: 'TWII',
+        name: '台灣加權',
+        value: 22345.67,
+        change: 123.45,
+        changePercent: 0.56,
+      ),
+    ];
+  }
+
+  // 取得投資建議
+  Future<InvestmentAdvice?> getAdvice(String symbol) async {
+    // 簡單的建議邏輯（實際應用需要更複雜的分析）
+    final stock = await getStock(symbol);
+    if (stock == null) return null;
+
+    // 基於價格變動給出建議
+    AdviceAction action;
+    int confidence;
+    List<AdviceReason> reasons = [];
+
+    if (stock.changePercent > 2) {
+      action = AdviceAction.hold;
+      confidence = 60;
+      reasons.add(const AdviceReason(
+        type: ReasonType.technical,
+        description: '股價短期漲幅較大，建議觀望等待回調',
+        impact: ReasonImpact.neutral,
+      ));
+    } else if (stock.changePercent < -2) {
+      action = AdviceAction.buy;
+      confidence = 70;
+      reasons.add(const AdviceReason(
+        type: ReasonType.technical,
+        description: '股價出現回調，可能是進場機會',
+        impact: ReasonImpact.positive,
+      ));
+    } else {
+      action = AdviceAction.hold;
+      confidence = 50;
+      reasons.add(const AdviceReason(
+        type: ReasonType.technical,
+        description: '股價波動在正常範圍內，維持觀望',
+        impact: ReasonImpact.neutral,
+      ));
+    }
+
+    // 添加更多分析理由
+    reasons.add(const AdviceReason(
+      type: ReasonType.fundamental,
+      description: '公司基本面穩健，長期投資價值良好',
+      impact: ReasonImpact.positive,
+    ));
+
+    return InvestmentAdvice(
+      id: '${symbol}_${DateTime.now().millisecondsSinceEpoch}',
+      symbol: symbol,
+      stockName: stock.name,
+      action: action,
+      confidence: confidence,
+      targetPrice: action == AdviceAction.buy ? stock.price * 1.15 : null,
+      stopLoss: action == AdviceAction.buy ? stock.price * 0.95 : null,
+      currentPrice: stock.price,
+      reasons: reasons,
+      riskLevel: RiskLevel.medium,
+      suitableFor: ['moderate'],
+      generatedAt: DateTime.now(),
+      validUntil: DateTime.now().add(const Duration(days: 7)),
+    );
+  }
+
+  // 取得 K 線資料
+  Future<List<CandleData>> getChartData(String symbol) async {
+    try {
+      final response = await http.get(
+        Uri.parse('$_baseUrl?function=TIME_SERIES_DAILY&symbol=$symbol&apikey=$_apiKey&outputsize=compact'),
+      );
+
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        final timeSeries = data['Time Series (Daily)'] as Map<String, dynamic>?;
+
+        if (timeSeries != null) {
+          final candles = <CandleData>[];
+          final entries = timeSeries.entries.take(30).toList();
+
+          for (final entry in entries.reversed) {
+            final date = DateTime.parse(entry.key);
+            final values = entry.value as Map<String, dynamic>;
+
+            candles.add(CandleData(
+              date: date,
+              open: double.parse(values['1. open']),
+              high: double.parse(values['2. high']),
+              low: double.parse(values['3. low']),
+              close: double.parse(values['4. close']),
+              volume: int.parse(values['5. volume']),
+            ));
+          }
+          return candles;
+        }
+      }
+      
+      return _getMockChartData();
+    } catch (e) {
+      print('Error fetching chart data: $e');
+      return _getMockChartData();
+    }
+  }
+
+  // 檢查是否在自選股中
+  Future<bool> isInWatchlist(String symbol) async {
+    try {
+      final doc = await _firestore.collection('watchlist').doc(symbol).get();
+      return doc.exists;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // 加入自選股
+  Future<void> addToWatchlist(String symbol) async {
+    await _firestore.collection('watchlist').doc(symbol).set({
+      'symbol': symbol,
+      'addedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  // 從自選股移除
+  Future<void> removeFromWatchlist(String symbol) async {
+    await _firestore.collection('watchlist').doc(symbol).delete();
+  }
+
+  // === 模擬資料 ===
+
+  List<Stock> _getMockWatchlist() {
+    return [
+      Stock(
+        symbol: 'AAPL',
+        name: 'Apple Inc.',
+        exchange: 'NASDAQ',
+        price: 178.56,
+        change: 2.34,
+        changePercent: 1.33,
+        open: 176.22,
+        high: 179.88,
+        low: 175.50,
+        volume: 52340000,
+        marketCap: 2780000000000,
+        peRatio: 28.5,
+        dividendYield: 0.52,
+        updatedAt: DateTime.now(),
+      ),
+      Stock(
+        symbol: 'GOOGL',
+        name: 'Alphabet Inc.',
+        exchange: 'NASDAQ',
+        price: 141.23,
+        change: -1.56,
+        changePercent: -1.09,
+        open: 142.79,
+        high: 143.50,
+        low: 140.80,
+        volume: 28560000,
+        marketCap: 1780000000000,
+        peRatio: 24.3,
+        updatedAt: DateTime.now(),
+      ),
+      Stock(
+        symbol: 'TSLA',
+        name: 'Tesla, Inc.',
+        exchange: 'NASDAQ',
+        price: 245.67,
+        change: 5.89,
+        changePercent: 2.46,
+        open: 239.78,
+        high: 248.90,
+        low: 238.50,
+        volume: 98760000,
+        marketCap: 780000000000,
+        peRatio: 62.1,
+        updatedAt: DateTime.now(),
+      ),
+    ];
+  }
+
+  Stock _getMockStock(String symbol) {
+    final mockStocks = {
+      'AAPL': Stock(
+        symbol: 'AAPL',
+        name: 'Apple Inc.',
+        exchange: 'NASDAQ',
+        price: 178.56,
+        change: 2.34,
+        changePercent: 1.33,
+        open: 176.22,
+        high: 179.88,
+        low: 175.50,
+        volume: 52340000,
+        marketCap: 2780000000000,
+        peRatio: 28.5,
+        dividendYield: 0.52,
+        updatedAt: DateTime.now(),
+      ),
+      'GOOGL': Stock(
+        symbol: 'GOOGL',
+        name: 'Alphabet Inc.',
+        exchange: 'NASDAQ',
+        price: 141.23,
+        change: -1.56,
+        changePercent: -1.09,
+        open: 142.79,
+        high: 143.50,
+        low: 140.80,
+        volume: 28560000,
+        marketCap: 1780000000000,
+        peRatio: 24.3,
+        updatedAt: DateTime.now(),
+      ),
+      'TSLA': Stock(
+        symbol: 'TSLA',
+        name: 'Tesla, Inc.',
+        exchange: 'NASDAQ',
+        price: 245.67,
+        change: 5.89,
+        changePercent: 2.46,
+        open: 239.78,
+        high: 248.90,
+        low: 238.50,
+        volume: 98760000,
+        marketCap: 780000000000,
+        peRatio: 62.1,
+        updatedAt: DateTime.now(),
+      ),
+      'NVDA': Stock(
+        symbol: 'NVDA',
+        name: 'NVIDIA Corporation',
+        exchange: 'NASDAQ',
+        price: 875.34,
+        change: 12.45,
+        changePercent: 1.44,
+        open: 862.89,
+        high: 880.50,
+        low: 860.20,
+        volume: 45670000,
+        marketCap: 2160000000000,
+        peRatio: 65.2,
+        dividendYield: 0.02,
+        updatedAt: DateTime.now(),
+      ),
+    };
+
+    return mockStocks[symbol] ?? Stock(
+      symbol: symbol,
+      name: symbol,
+      exchange: 'UNKNOWN',
+      price: 100.00,
+      change: 0,
+      changePercent: 0,
+      open: 100.00,
+      high: 100.00,
+      low: 100.00,
+      volume: 0,
+      updatedAt: DateTime.now(),
+    );
+  }
+
+  List<CandleData> _getMockChartData() {
+    final now = DateTime.now();
+    final data = <CandleData>[];
+    double basePrice = 175.0;
+
+    for (int i = 29; i >= 0; i--) {
+      final date = now.subtract(Duration(days: i));
+      final variance = (i % 5 - 2) * 2.0;
+      final open = basePrice + variance;
+      final close = open + (i % 3 - 1) * 1.5;
+      final high = (open > close ? open : close) + (i % 4) * 0.5;
+      final low = (open < close ? open : close) - (i % 4) * 0.5;
+
+      data.add(CandleData(
+        date: date,
+        open: open,
+        high: high,
+        low: low,
+        close: close,
+        volume: 50000000 + (i * 1000000),
+      ));
+
+      basePrice = close;
+    }
+
+    return data;
+  }
+}

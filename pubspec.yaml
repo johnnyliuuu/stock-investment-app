@@ -1,0 +1,43 @@
+name: stock_investment_app
+description: 投資建議 App - 提供即時股價資訊與投資建議
+
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  
+  # Firebase
+  firebase_core: ^2.24.2
+  cloud_firestore: ^4.13.6
+  firebase_auth: ^4.16.0
+  
+  # HTTP 請求
+  http: ^1.1.0
+  
+  # 狀態管理
+  provider: ^6.1.1
+  
+  # UI
+  cupertino_icons: ^1.0.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.1
+
+flutter:
+  uses-material-design: true
+  
+  # 字型（可選）
+  # fonts:
+  #   - family: NotoSansTC
+  #     fonts:
+  #       - asset: assets/fonts/NotoSansTC-Regular.otf
+  #       - asset: assets/fonts/NotoSansTC-Bold.otf
+  #         weight: 700
