@@ -5,6 +5,7 @@ import '../widgets/stock_card.dart';
 import '../widgets/market_overview.dart';
 import 'stock_detail_screen.dart';
 import 'settings_screen.dart';
+import 'tw_stock_search_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -109,6 +110,33 @@ class _HomeScreenState extends State<HomeScreen> {
         // 市場概覽
         MarketOverview(indices: _marketIndices),
         const SizedBox(height: 24),
+
+        // 快速入口
+        Row(
+          children: [
+            Expanded(
+              child: _QuickAccessCard(
+                icon: Icons.flag,
+                label: '台股',
+                color: Colors.blue,
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const TwStockSearchScreen()),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _QuickAccessCard(
+                icon: Icons.public,
+                label: '美股',
+                color: Colors.green,
+                onTap: _showUsStockSearchDialog,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
         
         // 自選股清單
         Row(
@@ -165,14 +193,84 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _showSearchDialog() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '搜尋股票',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                autofocus: true,
+                decoration: InputDecoration(
+                  hintText: '輸入股票代碼（如 2330 或 AAPL）',
+                  prefixIcon: const Icon(Icons.search),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onSubmitted: (value) {
+                  Navigator.pop(context);
+                  if (value.isNotEmpty) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => StockDetailScreen(symbol: value.toUpperCase()),
+                      ),
+                    );
+                  }
+                },
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const TwStockSearchScreen()),
+                        );
+                      },
+                      icon: const Icon(Icons.flag),
+                      label: const Text('瀏覽台股'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showUsStockSearchDialog() {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('搜尋股票'),
+        title: const Text('搜尋美股'),
         content: TextField(
           autofocus: true,
+          textCapitalization: TextCapitalization.characters,
           decoration: const InputDecoration(
-            hintText: '輸入股票代碼或名稱',
+            hintText: '輸入股票代碼（如 AAPL）',
             prefixIcon: Icon(Icons.search),
           ),
           onSubmitted: (value) {
@@ -193,6 +291,55 @@ class _HomeScreenState extends State<HomeScreen> {
             child: const Text('取消'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _QuickAccessCard extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _QuickAccessCard({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, color: color, size: 24),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

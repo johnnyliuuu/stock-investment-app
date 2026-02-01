@@ -3,14 +3,27 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 import '../../domain/entities/stock.dart';
 import '../../domain/entities/advice.dart';
+import 'twse_service.dart';
+
+enum MarketType { us, tw }
 
 class StockService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final TwseService _twseService = TwseService();
   
   // Alpha Vantage API Key (免費版)
   // 請到 https://www.alphavantage.co/support/#api-key 申請
   static const String _apiKey = 'YOUR_API_KEY';
   static const String _baseUrl = 'https://www.alphavantage.co/query';
+  
+  // 判斷股票市場類型
+  MarketType getMarketType(String symbol) {
+    // 台股代碼通常是 4-6 位數字
+    if (RegExp(r'^\d{4,6}$').hasMatch(symbol)) {
+      return MarketType.tw;
+    }
+    return MarketType.us;
+  }
 
   // 取得自選股清單
   Future<List<Stock>> getWatchlist() async {
@@ -26,15 +39,25 @@ class StockService {
         return [];
       }
 
-      // 取得每支股票的即時價格
-      final stocks = <Stock>[];
-      for (final symbol in symbols) {
-        final stock = await getStock(symbol);
+      // 分類台股和美股
+      final twSymbols = symbols.where((s) => getMarketType(s) == MarketType.tw).toList();
+      final usSymbols = symbols.where((s) => getMarketType(s) == MarketType.us).toList();
+
+      // 批次取得台股（更有效率）
+      final twStocks = twSymbols.isNotEmpty 
+          ? await _twseService.getMultipleQuotes(twSymbols) 
+          : <Stock>[];
+
+      // 取得美股
+      final usStocks = <Stock>[];
+      for (final symbol in usSymbols) {
+        final stock = await _getUsStock(symbol);
         if (stock != null) {
-          stocks.add(stock);
+          usStocks.add(stock);
         }
       }
-      return stocks;
+
+      return [...twStocks, ...usStocks];
     } catch (e) {
       print('Error getting watchlist: $e');
       // 回傳模擬資料
@@ -44,6 +67,20 @@ class StockService {
 
   // 取得單一股票資訊
   Future<Stock?> getStock(String symbol) async {
+    if (getMarketType(symbol) == MarketType.tw) {
+      return _getTwStock(symbol);
+    }
+    return _getUsStock(symbol);
+  }
+
+  // 取得台股資訊
+  Future<Stock?> _getTwStock(String symbol) async {
+    final stock = await _twseService.getRealtimeQuote(symbol);
+    return stock ?? _getMockTwStock(symbol);
+  }
+
+  // 取得美股資訊
+  Future<Stock?> _getUsStock(String symbol) async {
     try {
       final response = await http.get(
         Uri.parse('$_baseUrl?function=GLOBAL_QUOTE&symbol=$symbol&apikey=$_apiKey'),
@@ -80,10 +117,22 @@ class StockService {
     }
   }
 
-  // 取得市場指數
+  // 取得市場指數（包含即時台股加權指數）
   Future<List<MarketIndex>> getMarketIndices() async {
-    // 使用模擬資料（免費 API 通常不提供指數資料）
-    return [
+    final indices = <MarketIndex>[];
+    
+    // 嘗試取得即時台股加權指數
+    try {
+      final taiex = await _twseService.getTaiexIndex();
+      if (taiex != null) {
+        indices.add(taiex);
+      }
+    } catch (e) {
+      print('Error fetching TAIEX: $e');
+    }
+    
+    // 美股指數使用模擬資料（免費 API 通常不提供）
+    indices.addAll([
       const MarketIndex(
         symbol: 'SPX',
         name: 'S&P 500',
@@ -105,14 +154,20 @@ class StockService {
         change: 56.78,
         changePercent: 0.34,
       ),
-      const MarketIndex(
+    ]);
+    
+    // 如果沒有取得即時台股指數，加入模擬資料
+    if (!indices.any((i) => i.symbol == 'TWII')) {
+      indices.add(const MarketIndex(
         symbol: 'TWII',
         name: '台灣加權',
         value: 22345.67,
         change: 123.45,
         changePercent: 0.56,
-      ),
-    ];
+      ));
+    }
+    
+    return indices;
   }
 
   // 取得投資建議
@@ -178,6 +233,18 @@ class StockService {
 
   // 取得 K 線資料
   Future<List<CandleData>> getChartData(String symbol) async {
+    // 台股使用 TWSE API
+    if (getMarketType(symbol) == MarketType.tw) {
+      try {
+        final data = await _twseService.getHistoricalData(symbol);
+        return data.isNotEmpty ? data : _getMockChartData();
+      } catch (e) {
+        print('Error fetching TW chart data: $e');
+        return _getMockChartData();
+      }
+    }
+    
+    // 美股使用 Alpha Vantage
     try {
       final response = await http.get(
         Uri.parse('$_baseUrl?function=TIME_SERIES_DAILY&symbol=$symbol&apikey=$_apiKey&outputsize=compact'),
@@ -361,6 +428,106 @@ class StockService {
       symbol: symbol,
       name: symbol,
       exchange: 'UNKNOWN',
+      price: 100.00,
+      change: 0,
+      changePercent: 0,
+      open: 100.00,
+      high: 100.00,
+      low: 100.00,
+      volume: 0,
+      updatedAt: DateTime.now(),
+    );
+  }
+
+  // 台股模擬資料
+  Stock _getMockTwStock(String symbol) {
+    final mockTwStocks = {
+      '2330': Stock(
+        symbol: '2330',
+        name: '台積電',
+        exchange: 'TWSE',
+        price: 1045.00,
+        change: 15.00,
+        changePercent: 1.46,
+        open: 1030.00,
+        high: 1050.00,
+        low: 1025.00,
+        volume: 28500000,
+        marketCap: 27100000000000,
+        peRatio: 28.5,
+        dividendYield: 1.34,
+        updatedAt: DateTime.now(),
+      ),
+      '2317': Stock(
+        symbol: '2317',
+        name: '鴻海',
+        exchange: 'TWSE',
+        price: 178.50,
+        change: 2.50,
+        changePercent: 1.42,
+        open: 176.00,
+        high: 179.50,
+        low: 175.50,
+        volume: 45230000,
+        marketCap: 2470000000000,
+        peRatio: 12.3,
+        dividendYield: 2.98,
+        updatedAt: DateTime.now(),
+      ),
+      '2454': Stock(
+        symbol: '2454',
+        name: '聯發科',
+        exchange: 'TWSE',
+        price: 1385.00,
+        change: -25.00,
+        changePercent: -1.77,
+        open: 1410.00,
+        high: 1415.00,
+        low: 1380.00,
+        volume: 5680000,
+        marketCap: 2200000000000,
+        peRatio: 18.5,
+        dividendYield: 3.25,
+        updatedAt: DateTime.now(),
+      ),
+      '2881': Stock(
+        symbol: '2881',
+        name: '富邦金',
+        exchange: 'TWSE',
+        price: 85.60,
+        change: 0.80,
+        changePercent: 0.94,
+        open: 84.80,
+        high: 86.00,
+        low: 84.50,
+        volume: 32560000,
+        marketCap: 1120000000000,
+        peRatio: 11.2,
+        dividendYield: 4.12,
+        updatedAt: DateTime.now(),
+      ),
+      '2412': Stock(
+        symbol: '2412',
+        name: '中華電',
+        exchange: 'TWSE',
+        price: 125.50,
+        change: 0.50,
+        changePercent: 0.40,
+        open: 125.00,
+        high: 126.00,
+        low: 124.50,
+        volume: 8960000,
+        marketCap: 975000000000,
+        peRatio: 22.8,
+        dividendYield: 3.98,
+        updatedAt: DateTime.now(),
+      ),
+    };
+
+    return mockTwStocks[symbol] ?? Stock(
+      symbol: symbol,
+      name: '未知股票',
+      exchange: 'TWSE',
       price: 100.00,
       change: 0,
       changePercent: 0,

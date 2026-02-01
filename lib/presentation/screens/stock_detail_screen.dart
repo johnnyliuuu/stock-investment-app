@@ -23,6 +23,8 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
   bool _isInWatchlist = false;
   String? _error;
 
+  bool get _isTwStock => RegExp(r'^\d{4,6}$').hasMatch(widget.symbol);
+
   @override
   void initState() {
     super.initState();
@@ -169,78 +171,174 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
   Widget _buildStockHeader() {
     final stock = _stock!;
     final priceColor = stock.isPositive ? Colors.green : Colors.red;
+    final isLimitUp = _isTwStock && stock.changePercent >= 9.5;
+    final isLimitDown = _isTwStock && stock.changePercent <= -9.5;
 
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      stock.name,
-                      style: Theme.of(context).textTheme.titleLarge,
+      child: Container(
+        decoration: isLimitUp || isLimitDown
+            ? BoxDecoration(
+                border: Border.all(
+                  color: isLimitUp ? Colors.red : Colors.green,
+                  width: 2,
+                ),
+                borderRadius: BorderRadius.circular(12),
+              )
+            : null,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                stock.name,
+                                style: Theme.of(context).textTheme.titleLarge,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (isLimitUp) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.red,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: const Text(
+                                  '漲停',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (isLimitDown) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.green,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: const Text(
+                                  '跌停',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Text(
+                              '${stock.symbol} · ${stock.exchange}',
+                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                color: Colors.grey[600],
+                              ),
+                            ),
+                            if (_isTwStock) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: stock.exchange == 'OTC' 
+                                      ? Colors.purple.withOpacity(0.1)
+                                      : Colors.blue.withOpacity(0.1),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  stock.exchange == 'OTC' ? '上櫃' : '上市',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: stock.exchange == 'OTC' 
+                                        ? Colors.purple 
+                                        : Colors.blue,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
                     ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    _isTwStock 
+                        ? stock.price.toStringAsFixed(2)
+                        : stock.formattedPrice,
+                    style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  if (_isTwStock) ...[
+                    const SizedBox(width: 4),
                     Text(
-                      '${stock.symbol} · ${stock.exchange}',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      '元',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         color: Colors.grey[600],
                       ),
                     ),
                   ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  stock.formattedPrice,
-                  style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: priceColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        stock.isPositive ? Icons.arrow_upward : Icons.arrow_downward,
-                        size: 16,
-                        color: priceColor,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${stock.formattedChange} (${stock.formattedChangePercent})',
-                        style: TextStyle(
+                  const SizedBox(width: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: priceColor.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          stock.isPositive ? Icons.arrow_upward : Icons.arrow_downward,
+                          size: 16,
                           color: priceColor,
-                          fontWeight: FontWeight.bold,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 4),
+                        Text(
+                          '${stock.formattedChange} (${stock.formattedChangePercent})',
+                          style: TextStyle(
+                            color: priceColor,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '更新時間: ${_formatTime(stock.updatedAt)}',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Colors.grey[500],
+                ],
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                '更新時間: ${_formatTime(stock.updatedAt)}',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Colors.grey[500],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -257,10 +355,10 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
           children: [
             Text('詳細資訊', style: Theme.of(context).textTheme.titleMedium),
             const Divider(),
-            _buildInfoRow('開盤價', '\$${stock.open.toStringAsFixed(2)}'),
-            _buildInfoRow('最高價', '\$${stock.high.toStringAsFixed(2)}'),
-            _buildInfoRow('最低價', '\$${stock.low.toStringAsFixed(2)}'),
-            _buildInfoRow('成交量', _formatVolume(stock.volume)),
+            _buildInfoRow('開盤價', _formatPrice(stock.open)),
+            _buildInfoRow('最高價', _formatPrice(stock.high)),
+            _buildInfoRow('最低價', _formatPrice(stock.low)),
+            _buildInfoRow('成交量', _isTwStock ? _formatTwVolume(stock.volume) : _formatVolume(stock.volume)),
             if (stock.marketCap != null)
               _buildInfoRow('市值', _formatMarketCap(stock.marketCap!)),
             if (stock.peRatio != null)
@@ -286,6 +384,13 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
     );
   }
 
+  String _formatPrice(double price) {
+    if (_isTwStock) {
+      return '${price.toStringAsFixed(2)} 元';
+    }
+    return '\$${price.toStringAsFixed(2)}';
+  }
+
   String _formatTime(DateTime time) {
     return '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
   }
@@ -301,7 +406,27 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
     return volume.toString();
   }
 
+  String _formatTwVolume(int volume) {
+    final lots = volume ~/ 1000; // 轉換成張
+    if (lots >= 10000) {
+      return '${(lots / 10000).toStringAsFixed(1)} 萬張';
+    } else if (lots >= 1000) {
+      return '${(lots / 1000).toStringAsFixed(1)} 千張';
+    }
+    return '$lots 張';
+  }
+
   String _formatMarketCap(double marketCap) {
+    if (_isTwStock) {
+      // 台股用億為單位
+      if (marketCap >= 1000000000000) {
+        return '${(marketCap / 100000000).toStringAsFixed(0)} 億';
+      } else if (marketCap >= 100000000) {
+        return '${(marketCap / 100000000).toStringAsFixed(1)} 億';
+      }
+      return '${(marketCap / 10000).toStringAsFixed(0)} 萬';
+    }
+    // 美股用 T/B/M
     if (marketCap >= 1000000000000) {
       return '\$${(marketCap / 1000000000000).toStringAsFixed(2)}T';
     } else if (marketCap >= 1000000000) {
