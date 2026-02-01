@@ -4,12 +4,23 @@ import 'dart:convert';
 import '../../domain/entities/stock.dart';
 import '../../domain/entities/advice.dart';
 import 'twse_service.dart';
+import 'auth_service.dart';
 
 enum MarketType { us, tw }
 
 class StockService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final TwseService _twseService = TwseService();
+  final AuthService _authService = AuthService();
+
+  // 取得用戶自選股集合路徑
+  CollectionReference<Map<String, dynamic>> get _watchlistCollection {
+    final uid = _authService.uid;
+    if (uid == null) {
+      throw Exception('用戶未登入');
+    }
+    return _firestore.collection('users').doc(uid).collection('watchlist');
+  }
   
   // Alpha Vantage API Key (免費版)
   // 請到 https://www.alphavantage.co/support/#api-key 申請
@@ -28,8 +39,7 @@ class StockService {
   // 取得自選股清單
   Future<List<Stock>> getWatchlist() async {
     try {
-      final snapshot = await _firestore
-          .collection('watchlist')
+      final snapshot = await _watchlistCollection
           .orderBy('addedAt', descending: true)
           .get();
 
@@ -285,7 +295,7 @@ class StockService {
   // 檢查是否在自選股中
   Future<bool> isInWatchlist(String symbol) async {
     try {
-      final doc = await _firestore.collection('watchlist').doc(symbol).get();
+      final doc = await _watchlistCollection.doc(symbol).get();
       return doc.exists;
     } catch (e) {
       return false;
@@ -294,7 +304,7 @@ class StockService {
 
   // 加入自選股
   Future<void> addToWatchlist(String symbol) async {
-    await _firestore.collection('watchlist').doc(symbol).set({
+    await _watchlistCollection.doc(symbol).set({
       'symbol': symbol,
       'addedAt': FieldValue.serverTimestamp(),
     });
@@ -302,7 +312,7 @@ class StockService {
 
   // 從自選股移除
   Future<void> removeFromWatchlist(String symbol) async {
-    await _firestore.collection('watchlist').doc(symbol).delete();
+    await _watchlistCollection.doc(symbol).delete();
   }
 
   // === 模擬資料 ===

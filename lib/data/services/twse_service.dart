@@ -4,10 +4,15 @@
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import '../../domain/entities/stock.dart';
+import '../stock_list.dart';
 
 class TwseService {
   static const String _baseUrl = 'https://mis.twse.com.tw/stock';
   static const String _apiUrl = 'https://www.twse.com.tw/exchangeReport';
+  
+  // Alpha Vantage API (用於美股搜尋)
+  static const String _alphaVantageKey = 'YOUR_API_KEY';
+  static const String _alphaVantageUrl = 'https://www.alphavantage.co/query';
 
   // 取得台股即時報價（盤中）
   // 股票代碼格式：tse_2330.tw（上市）或 otc_6488.tw（上櫃）
@@ -142,31 +147,120 @@ class TwseService {
     }
   }
 
-  // 搜尋台股（從本地清單）
+  // 搜尋台股（從本地清單，支援模糊比對）
   Future<List<StockSearchResult>> searchStocks(String query) async {
-    final results = <StockSearchResult>[];
+    // 使用本地股票清單進行模糊搜尋
+    final twResults = TwStockList.search(query);
     
-    // 常見台股清單（實際應用可從 API 或本地資料庫取得）
-    final popularStocks = _getPopularTwStocks();
+    return twResults.map((stock) => StockSearchResult(
+      symbol: stock.code,
+      name: stock.name,
+      exchange: stock.market,
+      type: stock.industry == 'ETF' ? 'etf' : 'stock',
+    )).toList();
+  }
+
+  // 搜尋美股（使用 Alpha Vantage SYMBOL_SEARCH API）
+  Future<List<StockSearchResult>> searchUsStocks(String query) async {
+    if (query.isEmpty || query.length < 1) return [];
     
-    for (final stock in popularStocks) {
-      if (stock['code']!.contains(query) || 
-          stock['name']!.toLowerCase().contains(query.toLowerCase())) {
-        results.add(StockSearchResult(
-          symbol: stock['code']!,
-          name: stock['name']!,
-          exchange: stock['exchange']!,
-          type: 'stock',
-        ));
+    try {
+      final response = await http.get(
+        Uri.parse('$_alphaVantageUrl?function=SYMBOL_SEARCH&keywords=$query&apikey=$_alphaVantageKey'),
+        headers: {
+          'Accept': 'application/json',
+          'User-Agent': 'Mozilla/5.0',
+        },
+      );
+
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        final matches = data['bestMatches'] as List?;
+        
+        if (matches != null) {
+          return matches.map((match) {
+            final symbol = match['1. symbol'] ?? '';
+            final name = match['2. name'] ?? '';
+            final type = match['3. type'] ?? 'Equity';
+            final region = match['4. region'] ?? '';
+            
+            return StockSearchResult(
+              symbol: symbol,
+              name: name,
+              exchange: region,
+              type: type.toLowerCase(),
+            );
+          }).where((r) => r.symbol.isNotEmpty).toList();
+        }
       }
+      return [];
+    } catch (e) {
+      print('Error searching US stocks: $e');
+      return [];
+    }
+  }
+
+  // 綜合搜尋（台股 + 美股）
+  Future<List<StockSearchResult>> searchAll(String query) async {
+    if (query.isEmpty) return [];
+    
+    // 判斷查詢類型
+    final isTwQuery = RegExp(r'^\d').hasMatch(query) || 
+                      _containsChinese(query);
+    
+    if (isTwQuery) {
+      // 台股搜尋
+      return searchStocks(query);
+    } else {
+      // 美股搜尋
+      final usResults = await searchUsStocks(query);
+      if (usResults.isNotEmpty) {
+        return usResults;
+      }
+      // 如果美股沒結果，也試試台股
+      return searchStocks(query);
+    }
+  }
+
+  // 檢查字串是否包含中文
+  bool _containsChinese(String text) {
+    return RegExp(r'[\u4e00-\u9fa5]').hasMatch(text);
+  }
+
+  // 取得台股完整清單（依產業分類）
+  Map<String, List<StockSearchResult>> getStocksByIndustry() {
+    final map = <String, List<StockSearchResult>>{};
+    
+    for (final entry in TwStockList.stocksByIndustry.entries) {
+      map[entry.key] = entry.value.map((stock) => StockSearchResult(
+        symbol: stock.code,
+        name: stock.name,
+        exchange: stock.market,
+        type: stock.industry == 'ETF' ? 'etf' : 'stock',
+      )).toList();
     }
     
-    return results;
+    return map;
+  }
+
+  // 取得所有產業列表
+  List<String> getIndustries() {
+    return TwStockList.industries;
+  }
+
+  // 根據產業取得股票
+  List<StockSearchResult> getStocksByIndustryName(String industry) {
+    return TwStockList.getByIndustry(industry).map((stock) => StockSearchResult(
+      symbol: stock.code,
+      name: stock.name,
+      exchange: stock.market,
+      type: stock.industry == 'ETF' ? 'etf' : 'stock',
+    )).toList();
   }
 
   // 取得熱門台股清單
   Future<List<Stock>> getPopularStocks() async {
-    final popularCodes = ['2330', '2317', '2454', '2308', '2382', '2412', '2881', '2882', '2891', '3711'];
+    final popularCodes = TwStockList.popularStocks.take(10).map((s) => s.code).toList();
     return getMultipleQuotes(popularCodes);
   }
 
@@ -247,36 +341,13 @@ class TwseService {
     return false;
   }
 
-  // 熱門台股清單
+  // 熱門台股清單（使用本地資料）
   List<Map<String, String>> _getPopularTwStocks() {
-    return [
-      {'code': '2330', 'name': '台積電', 'exchange': 'TWSE'},
-      {'code': '2317', 'name': '鴻海', 'exchange': 'TWSE'},
-      {'code': '2454', 'name': '聯發科', 'exchange': 'TWSE'},
-      {'code': '2308', 'name': '台達電', 'exchange': 'TWSE'},
-      {'code': '2382', 'name': '廣達', 'exchange': 'TWSE'},
-      {'code': '2412', 'name': '中華電', 'exchange': 'TWSE'},
-      {'code': '2881', 'name': '富邦金', 'exchange': 'TWSE'},
-      {'code': '2882', 'name': '國泰金', 'exchange': 'TWSE'},
-      {'code': '2891', 'name': '中信金', 'exchange': 'TWSE'},
-      {'code': '3711', 'name': '日月光投控', 'exchange': 'TWSE'},
-      {'code': '2303', 'name': '聯電', 'exchange': 'TWSE'},
-      {'code': '2886', 'name': '兆豐金', 'exchange': 'TWSE'},
-      {'code': '2884', 'name': '玉山金', 'exchange': 'TWSE'},
-      {'code': '1301', 'name': '台塑', 'exchange': 'TWSE'},
-      {'code': '1303', 'name': '南亞', 'exchange': 'TWSE'},
-      {'code': '2357', 'name': '華碩', 'exchange': 'TWSE'},
-      {'code': '2379', 'name': '瑞昱', 'exchange': 'TWSE'},
-      {'code': '3008', 'name': '大立光', 'exchange': 'TWSE'},
-      {'code': '2002', 'name': '中鋼', 'exchange': 'TWSE'},
-      {'code': '1216', 'name': '統一', 'exchange': 'TWSE'},
-      // 上櫃股票
-      {'code': '6488', 'name': '環球晶', 'exchange': 'OTC'},
-      {'code': '5483', 'name': '中美晶', 'exchange': 'OTC'},
-      {'code': '3105', 'name': '穩懋', 'exchange': 'OTC'},
-      {'code': '6415', 'name': '矽力-KY', 'exchange': 'OTC'},
-      {'code': '8454', 'name': '富邦媒', 'exchange': 'OTC'},
-    ];
+    return TwStockList.popularStocks.map((stock) => {
+      'code': stock.code,
+      'name': stock.name,
+      'exchange': stock.market,
+    }).toList();
   }
 }
 
