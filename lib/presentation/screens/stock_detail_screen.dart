@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../domain/entities/stock.dart';
 import '../../domain/entities/advice.dart';
-import '../../domain/entities/technical_indicators.dart';
+import '../../domain/entities/technical_indicators.dart' as tech;
 import '../../data/services/stock_service.dart';
 import '../../data/services/technical_analysis_service.dart';
 import '../widgets/stock_chart.dart';
@@ -28,7 +28,7 @@ class _StockDetailScreenState extends State<StockDetailScreen>
   Stock? _stock;
   InvestmentAdvice? _advice;
   List<CandleData> _chartData = [];
-  TechnicalIndicators? _indicators;
+  tech.TechnicalIndicators? _indicators;
   bool _isLoading = true;
   bool _isInWatchlist = false;
   String? _error;
@@ -66,7 +66,7 @@ class _StockDetailScreenState extends State<StockDetailScreen>
       final chartData = futures[2] as List<CandleData>;
 
       // 計算技術指標
-      TechnicalIndicators? indicators;
+      tech.TechnicalIndicators? indicators;
       if (chartData.isNotEmpty) {
         indicators = _technicalService.calculateAll(chartData);
       }

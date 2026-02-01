@@ -100,14 +100,14 @@ class TwseService {
           final price = double.tryParse(quote['z'] ?? '') ?? 0;
           final yesterday = double.tryParse(quote['y'] ?? '') ?? 0;
           final change = price - yesterday;
-          final changePercent = yesterday > 0 ? (change / yesterday) * 100 : 0;
+          final changePercent = yesterday > 0 ? (change / yesterday) * 100 : 0.0;
 
           return MarketIndex(
             symbol: 'TWII',
             name: '台灣加權指數',
             value: price,
             change: change,
-            changePercent: changePercent,
+            changePercent: changePercent.toDouble(),
           );
         }
       }
@@ -279,7 +279,7 @@ class TwseService {
       final volume = int.tryParse(quote['v']?.replaceAll(',', '') ?? '') ?? 0;
       
       final change = price - yesterday;
-      final changePercent = yesterday > 0 ? (change / yesterday) * 100 : 0;
+      final changePercent = yesterday > 0 ? (change / yesterday) * 100 : 0.0;
 
       return Stock(
         symbol: symbol,
@@ -287,7 +287,7 @@ class TwseService {
         exchange: _isOtc(symbol) ? 'OTC' : 'TWSE',
         price: price,
         change: change,
-        changePercent: changePercent,
+        changePercent: changePercent.toDouble(),
         open: open,
         high: high,
         low: low,
